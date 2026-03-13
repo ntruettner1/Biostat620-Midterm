@@ -1,0 +1,235 @@
+---
+title: "Biostat 620 Midterm"
+author: "Nate Truettner"
+format: html
+embed-resources: TRUE
+---
+# An examination of MLB Pitching Data 2021-2025
+
+## Introduction
+As an avid baseball fan, it has always interested me how teams' analytics departments determine how to best raise their chances of winning and making the playoffs. While only half of the equation, good pitching is thought to be crucial to raising a team's ceiling and chances of success. Pitching statistics have evolved over time with the rise of analytics, as recent metrics have attempted to paint a more realistic picture of a given pitcher's profile by taking into account ballparks and help from their defense. This analysis will seek to answer which basic pitching statistics best predict how many games a team will win in a season, with data collected from the 2021-2025 MLB seasons from Baseball Reference. The dataset includes team-level statistics for each of the 30 MLB teams. Each pitching stat's significance towards winning will be determined through analyses like linear regressions and correlations. The four statistics under investigation in this report are:\n
+Earned Run Average (ERA): number of earned runs allowed per 9 innings pitched\n
+Fielding Independent Pitching (FIP): a scaled run average per 9 innings pitched which only includes things under the pitcher's control\n
+Strikeouts per 9 innings pitched (SO/9)\n
+Walks per 9 innings pitched (BB/9)\n
+
+
+## Data Preparation
+Data was collected from the Baseball Reference website by scraping the tables from the HTML page for the respective year of pitching stats. The dataframes were then merged into one complete dataframe, and summary/empty rows were dropped. Values in the merged dataframe were converted to numeric from character to allow for calculations and plotting. 
+
+```{r}
+library(rvest)
+library(dplyr)
+library(reshape2)
+library(tidyr)
+library(ggplot2)
+library(knitr)
+library(broom)
+
+setwd("Downloads")
+
+url <- "https://www.baseball-reference.com/leagues/majors/2025-standard-pitching.shtml"
+page <- read_html(url)
+tables <- html_nodes(page, "table")
+#We want the first table listed on the page
+pitching_2025 <- html_table(tables[[1]], fill = TRUE)
+
+url <- "https://www.baseball-reference.com/leagues/majors/2024-standard-pitching.shtml"
+page <- read_html(url)
+tables <- html_nodes(page, "table")
+#We want the first table listed on the page
+pitching_2024 <- html_table(tables[[1]], fill = TRUE)
+
+url <- "https://www.baseball-reference.com/leagues/majors/2023-standard-pitching.shtml"
+page <- read_html(url)
+tables <- html_nodes(page, "table")
+#We want the first table listed on the page
+pitching_2023 <- html_table(tables[[1]], fill = TRUE)
+
+url <- "https://www.baseball-reference.com/leagues/majors/2022-standard-pitching.shtml"
+page <- read_html(url)
+tables <- html_nodes(page, "table")
+#We want the first table listed on the page
+pitching_2022 <- html_table(tables[[1]], fill = TRUE)
+
+url <- "https://www.baseball-reference.com/leagues/majors/2021-standard-pitching.shtml"
+page <- read_html(url)
+tables <- html_nodes(page, "table")
+#We want the first table listed on the page
+pitching_2021 <- html_table(tables[[1]], fill = TRUE)
+
+pitching_2025$Year <- 2025
+pitching_2024$Year <- 2024
+pitching_2023$Year <- 2023
+pitching_2022$Year <- 2022
+pitching_2021$Year <- 2021
+
+# Combine all into one data frame
+pitching <- rbind(pitching_2025, pitching_2024, pitching_2023,
+                  pitching_2022, pitching_2021)
+pitching <- pitching %>%
+  filter(
+    !Tm %in% c("League Average", "", "Tm")
+  )
+
+```
+
+```{r}
+#All values in the table are currently characters, so we need to coerce them to numeric
+pitching_numeric <- pitching
+pitching_numeric[,-1] <- lapply(pitching[,-1], function(x) as.numeric(as.character(x)))
+pitching <- pitching_numeric
+```
+
+## Exploratory Analysis
+
+### Glance at the data
+```{r}
+dim(pitching)
+```
+Our pitching dataset has 150 rows and 37 columns, which makes sense as we have 30 MLB teams over 5 seasons.
+
+### Summary table
+```{r}
+table1 <- pitching %>%
+  group_by(Year) %>%
+  summarise(
+    ERA = mean(ERA, na.rm = TRUE),
+    FIP = mean(FIP, na.rm = TRUE),
+    SO9 = mean(SO9, na.rm = TRUE),
+    BB9 = mean(BB9, na.rm = TRUE)
+  )
+
+kable(table1, digits = 2)
+```
+The above table displays the average ERA, FIP, SO/9, and BB/9 for every given year in the pitching dataset. We notice that there are some yearly fluctuations in these statistics, but generally they hover within a certain range. We do not notice any major outlier years that could skew the analysis.
+
+### Histograms of key statistics
+```{r}
+era_means <- pitching %>%
+  group_by(Year) %>%
+  summarise(mean_ERA = mean(ERA, na.rm = TRUE)) %>%
+  mutate(Year = factor(Year))
+
+ggplot(pitching, aes(x = ERA)) +
+  geom_histogram(binwidth = 0.25, fill = "gray80", color = "black") +
+  geom_vline(data = era_means,
+             aes(xintercept = mean_ERA, color = Year),
+             linetype = "dotted",
+             linewidth = 1.2) +
+  labs(
+    title = "Distribution of MLB Team ERA (2021–2025)",
+    x = "ERA",
+    y = "Count",
+    color = "Year"
+  ) +
+  theme_classic()
+```
+```{r}
+fip_means <- pitching %>%
+  group_by(Year) %>%
+  summarise(mean_FIP = mean(FIP, na.rm = TRUE))
+
+ggplot(pitching, aes(x = FIP)) +
+  geom_histogram(binwidth = 0.25, fill = "gray80", color = "black") +
+  geom_vline(data = fip_means,
+             aes(xintercept = mean_FIP, color = factor(Year)),
+             linetype = "dotted",
+             linewidth = 1.2) +
+  labs(title = "Distribution of MLB Team FIP (2021–2025)", x = "FIP", y = "Count", color = "Year") +
+  theme_classic()
+```
+```{r}
+so_means <- pitching %>%
+  group_by(Year) %>%
+  summarise(mean_SO9 = mean(SO9, na.rm = TRUE))
+
+ggplot(pitching, aes(x = SO9)) +
+  geom_histogram(binwidth = 0.5, fill = "gray80", color = "black") +
+  geom_vline(data = so_means,
+             aes(xintercept = mean_SO9, color = factor(Year)),
+             linetype = "dotted",
+             linewidth = 1.2) +
+  labs(title = "Distribution of MLB Team Strikeouts per 9 Innings (2021–2025)", x = "SO/9", y = "Count", color = "Year") +
+  theme_classic()
+```
+```{r}
+bb_means <- pitching %>%
+  group_by(Year) %>%
+  summarise(mean_BB9 = mean(BB9, na.rm = TRUE))
+
+ggplot(pitching, aes(x = BB9)) +
+  geom_histogram(binwidth = 0.25, fill = "gray80", color = "black") +
+  geom_vline(data = bb_means,
+             aes(xintercept = mean_BB9, color = factor(Year)),
+             linetype = "dotted",
+             linewidth = 1.2) +
+  labs(title = "Distribution of MLB Team Walks per 9 Innings (2021–2025)", x = "BB/9", y = "Count", color = "Year") +
+  theme_classic()
+```
+All distributions appear to be approximately normal. The ERA histogram is perhaps slightly skewed right, with some larger team ERAs than expected. In the walks per 9 innings histogram, we notice a potential outlier value of over 4.5 walks per 9 innings.
+
+## Preliminary Results
+
+### Multiple linear regression
+```{r}
+#ERA
+model_ERA <- lm(W ~ ERA + SO9 + BB9, data=pitching)
+
+tidy(model_ERA) %>%
+  kable(digits = 3)
+
+#FIP
+model_FIP <- lm(W ~ FIP + SO9 + BB9, data=pitching)
+
+tidy(model_FIP) %>%
+  kable(digits = 3)
+```
+Two multiple linear regressions were run as ERA and FIP measure the same quantity but in different ways. As seen in our regression model output tables, each of our 4 pitching statistics are significant predictors of a team's win total, with higher ERA, FIP, and BB9 predicting fewer wins while higher SO9 predicts more wins. As an example interpretation for the FIP model, each additional strikeout recorded per 9 innings is associated with an increase of 6.444 wins in a season, adjusting for walk rate and FIP.
+
+### Scatterplots
+```{r}
+pitching_long <- pitching %>%
+  pivot_longer(
+    cols = c(ERA, FIP, SO9, BB9),
+    names_to = "stat",
+    values_to = "value"
+  )
+
+ggplot(pitching_long, aes(x = value, y = W, color = stat)) +
+  geom_point(alpha = 0.7) +
+  geom_smooth(method = "lm", se = FALSE, linewidth = 1.2) +
+  facet_wrap(~ stat, scales = "free_x") +
+  labs(
+    title = "Relationship Between Pitching Statistics and Team Wins (2021–2025)",
+    x = "Statistic Value",
+    y = "Wins",
+    color = "Statistic"
+  ) +
+  theme_classic() +
+  theme(legend.position = "none")
+```
+Each of the 4 pitching statistics appear to correlate strongly with the number of wins a team records in a season, but we should make a correlation matrix just to double-check.
+
+### Correlation Matrix
+```{r}
+corr_mat <- pitching %>%
+  select(W, ERA, FIP, SO9, BB9) %>%
+  cor(use = "complete.obs")
+
+melted <- melt(corr_mat)
+
+ggplot(melted, aes(x=Var1, y=Var2, fill=value)) +
+  geom_tile() +
+  scale_fill_gradient2(low="blue", mid="white", high="red", midpoint=0) +
+  geom_text(aes(label=round(value, 2))) +
+  theme_minimal() +
+  labs(title="Correlation Matrix of MLB Pitching Stats and Wins (2021-2025)")
+```
+Glancing at the correlation matrix, we can assess how strongly correlated each pitching measure is with winning. ERA and FIP are more closely correlated with winning than walks per 9 innings and strikeouts per 9 innings. This is not too surprising as ERA and FIP measure run prevention directly. A team could walk a lot of batters or strikeout very few batters and still win games in other ways.
+
+## Conclusions
+This analysis aimed to determine which pitching statistics are most closely linked with winning in Major League Baseball. By using team-level data from the 2021-2025 seasons, we notice several trends; ERA, FIP, SO/9, and BB/9 are all strongly linked with winning games, with ERA and FIP being particularly important. A multivariate linear regression showed that all variables are significant predictors of winning when adjusting for the other variables. A continuation of this analysis would include incorporating hitting stats, as pitching/defense is only half of the game. I would also be interested in looking at these numbers through a financial lens, and determining if team payroll has an impact on how good the team's pitchers are.
+
+
+
